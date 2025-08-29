@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="alzoblanco.png" type="image/png">
+<title>Flyer “Nuevo Ingreso” – Generador</title>
+<style>
+  :root { --bg:#0f172a10; --card:#fff; --border:#e5e7eb; --ink:#111827; }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--ink)}
+  .layout{display:grid;grid-template-columns:380px 1fr;gap:16px;height:100%;width:100%}
+  @media (max-width: 980px){ .layout{grid-template-columns:1fr} }
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.06);margin:12px}
+  .card h2{margin:0;padding:14px 16px;border-bottom:1px solid var(--border);font-size:18px}
+  .card .content{padding:14px 16px}
+  label{display:block;font-size:12px;margin-bottom:6px;color:#374151}
+  input[type="text"]{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px}
+  input[type="file"]{width:100%}
+  .grid{display:grid;gap:10px}
+  .g2{grid-template-columns:1fr 1fr}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  button{border:0;background:#111827;color:#fff;padding:10px 14px;border-radius:10px;font-weight:600;cursor:pointer}
+  button.secondary{background:#334155}
+  .preview{display:flex;align-items:center;justify-content:center;height:100%;padding:12px}
+  .canvas-wrap{position:relative;display:inline-block;border:1px solid #d1d5db;border-radius:12px;background:#000;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+  canvas{display:block;width:360px;height:640px}
+  .help{font-size:12px;color:#6b7280;margin-top:4px}
+  .sliders{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:6px}
+  .sliders > div{display:flex;flex-direction:column}
+  .sliders input[type="range"]{width:100%}
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <div class="card">
+    <h2>Cargar datos</h2>
+    <div class="content">
+      <div class="grid">
+        <div class="help">La plantilla se carga sola desde <b>base_flyer.png</b>.</div>
+
+        <div>
+          <label>Foto del producto (PNG/JPG con fondo recortado si es posible)</label>
+          <input id="in_producto" type="file" accept="image/*">
+        </div>
+
+        <div>
+          <label>Nombre del producto</label>
+          <input id="in_nombre" type="text" placeholder="Ej: Alfajor Gula">
+        </div>
+
+        <div class="grid g2">
+          <div>
+            <label>Código</label>
+            <input id="in_codigo" type="text" placeholder="Ej: 892416">
+          </div>
+          <div>
+            <label>UxB</label>
+            <input id="in_uxb" type="text" placeholder="Ej: 12 un">
+          </div>
+        </div>
+
+        <div>
+          <label>EAN</label>
+          <input id="in_ean" type="text" placeholder="Ej: 779xxxxxxx">
+        </div>
+        <div class="sliders">
+          <div>
+            <label>Escala producto</label>
+            <input id="sl_scale" type="range" min="30" max="220" value="100">
+            <span class="help" id="lab_scale">100%</span>
+          </div>
+          <div>
+            <label>Posición X</label>
+            <input id="sl_x" type="range" min="0" max="1080" value="540">
+            <span class="help" id="lab_x">540</span>
+          </div>
+          <div>
+            <label>Posición Y</label>
+            <input id="sl_y" type="range" min="0" max="1920" value="980">
+            <span class="help" id="lab_y">980</span>
+          </div>
+        </div>
+
+        <div class="btns">
+          <button id="btn_render" type="button">Previsualizar</button>
+          <button id="btn_export" type="button">Generar imagen</button>
+          <button id="btn_limpiar" type="button" class="secondary">Limpiar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Vista previa (1080×1920)</h2>
+    <div class="content preview">
+      <div class="canvas-wrap">
+        <canvas id="cnv" width="1080" height="1920" aria-label="flyer"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const POS = {
+    producto: { x: 540, y: 980, scalePct: 100 }, 
+    cod:   { x: 190,  y: 1518 },  
+    uxb:   { x: 550,  y: 1518 },  
+    ean:   { x: 870,  y: 1518 },  
+    nombre:{ x: 540,  y: 1400 },  
+    color: '#ffffff',
+    shadow:'rgba(0,0,0,.45)'
+  };
+
+  const $ = id => document.getElementById(id);
+  const cnv = $('cnv'), ctx = cnv.getContext('2d');
+  const inProd = $('in_producto'), inNombre = $('in_nombre');
+  const inCodigo = $('in_codigo'), inUXB = $('in_uxb'), inEAN = $('in_ean');
+  const slScale = $('sl_scale'), slX = $('sl_x'), slY = $('sl_y');
+  const labScale = $('lab_scale'), labX = $('lab_x'), labY = $('lab_y');
+
+  let baseImg = new Image();
+  let prodImg = null;
+
+
+  baseImg.onload = () => render();
+  baseImg.src = 'base_flyer.png';
+
+  // Cargar foto del producto
+  function fileToImage(file) {
+    return new Promise((resolve,reject)=>{
+      if(!file) return resolve(null);
+      const reader = new FileReader();
+      reader.onload = () => { const img = new Image(); img.onload=()=>resolve(img); img.onerror=reject; img.src = reader.result; };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+  inProd.addEventListener('change', async (e)=>{
+    prodImg = await fileToImage(e.target.files[0]);
+    render();
+  });
+
+
+  function updateLabels(){
+    labScale.textContent = slScale.value + '%';
+    labX.textContent = slX.value;
+    labY.textContent = slY.value;
+  }
+  [slScale, slX, slY].forEach(el => el.addEventListener('input', ()=>{ updateLabels(); render(); }));
+  updateLabels();
+
+
+  function clearCanvas(){ ctx.clearRect(0,0,cnv.width,cnv.height); }
+  function drawText(txt, x, y, opts={}){
+    const { size=44, weight='900', align='center', color=POS.color, shadow=POS.shadow, maxWidth=null } = opts;
+    ctx.save();
+    ctx.font = `${weight} ${size}px Inter, Arial, sans-serif`;
+    ctx.textAlign = align; ctx.textBaseline = 'middle';
+    if (shadow){ ctx.shadowColor = shadow; ctx.shadowBlur = 12; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 4; }
+    ctx.fillStyle = color;
+    if(maxWidth){
+      const lh = size*1.12;
+      const words = (txt||'').split(' ');
+      let line='', yy=y;
+      for(let n=0;n<words.length;n++){
+        const test = line + words[n] + ' ';
+        if(ctx.measureText(test).width > maxWidth && n>0){ ctx.fillText(line, x, yy); line = words[n] + ' '; yy += lh; }
+        else{ line = test; }
+      }
+      ctx.fillText(line, x, yy);
+    } else {
+      ctx.fillText(txt||'', x, y);
+    }
+    ctx.restore();
+  }
+  function drawCenteredImage(img, cx, cy, scalePct){
+    if(!img) return;
+    const s = scalePct/100;
+    const w = img.width * s, h = img.height * s;
+    ctx.drawImage(img, cx - w/2, cy - h/2, w, h);
+  }
+
+  function render(){
+    clearCanvas();
+
+    if(baseImg && baseImg.complete) ctx.drawImage(baseImg, 0, 0, cnv.width, cnv.height);
+
+    drawCenteredImage(prodImg, Number(slX.value), Number(slY.value), Number(slScale.value));
+
+    if(inNombre.value.trim()){
+      drawText(inNombre.value.trim(), POS.nombre.x, POS.nombre.y, { size: 64, weight:'900', maxWidth: 960 });
+    }
+
+    if(inCodigo.value.trim()) drawText(inCodigo.value.trim(), POS.cod.x, POS.cod.y, { size: 40 });
+    if(inUXB.value.trim())   drawText(inUXB.value.trim(),   POS.uxb.x, POS.uxb.y,   { size: 40 });
+    if(inEAN.value.trim())   drawText(inEAN.value.trim(),   POS.ean.x, POS.ean.y,   { size: 40 });
+  }
+
+  // Botones
+  $('btn_render').addEventListener('click', render);
+  $('btn_export').addEventListener('click', ()=>{
+    render();
+    const nombre = (inNombre.value || 'nuevo_ingreso').replace(/[^\w-]+/g,'_');
+    const a = document.createElement('a');
+    a.href = cnv.toDataURL('image/png');
+    a.download = `${nombre}.png`;
+    a.click();
+  });
+  $('btn_limpiar').addEventListener('click', ()=>{
+    [inNombre,inCodigo,inUXB,inEAN].forEach(i=>i.value='');
+    inProd.value=''; prodImg=null;
+    slScale.value=100; slX.value=540; slY.value=980; updateLabels();
+    render();
+  });
+
+  render();
+</script>
+</body>
+</html>
